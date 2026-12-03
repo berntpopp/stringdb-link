@@ -15,6 +15,7 @@ from fastmcp import FastMCP
 from fastmcp.server.providers.openapi import MCPType, RouteMap
 
 from . import __version__
+from .api.client import StringDBClient
 from .api.routes import (
     annotations as annotations_routes,
 )
@@ -27,8 +28,9 @@ from .api.routes import (
     networks,
 )
 from .config import settings
-from .logging_config import configure_logging, log_server_startup
+from .logging_config import configure_logging, get_logger, log_server_startup
 from .mcp.error_passthrough import wrap_structured_error_tools
+from .services.stringdb_service import StringDBService
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -40,9 +42,20 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     logger = configure_logging()
     log_server_startup(logger, "startup", settings.host, settings.port)
 
-    yield
+    client = StringDBClient(caller_identity=settings.stringdb_api.caller_identity)
+    service = StringDBService(client=client, logger=get_logger("stringdb_api"))
+    app.state.stringdb_client = client
+    app.state.stringdb_service = service
 
-    logger.info("Application shutting down")
+    try:
+        yield
+    finally:
+        logger.info("Application shutting down")
+        await client.close()
+        if hasattr(app.state, "stringdb_client"):
+            delattr(app.state, "stringdb_client")
+        if hasattr(app.state, "stringdb_service"):
+            delattr(app.state, "stringdb_service")
 
 
 def create_app() -> FastAPI:

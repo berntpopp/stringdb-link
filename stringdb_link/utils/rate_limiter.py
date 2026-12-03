@@ -28,40 +28,35 @@ class TokenBucketRateLimiter:
         self.rate = max(0.01, rate)  # Ensure minimum rate to avoid division by zero
         self.burst = max(1.0, float(burst))
         self.tokens = float(burst)
-        self.last_update = time.time()
+        self.last_update = time.monotonic()
         self._lock = asyncio.Lock()
         self.request_times: list[float] = []
 
     async def acquire(self) -> float:
-        """Acquire a token, waiting if necessary.
+        """Acquire a token using O(1) FIFO slot reservation.
 
-        Returns:
-            Wait time in seconds (0 if no wait required)
+        The token slot is reserved atomically inside the lock and any required
+        sleep happens once outside the lock. The return value is the wait time
+        spent inside this call (0.0 if no wait was required). Callers MUST NOT
+        sleep again on the returned value.
         """
         async with self._lock:
-            now = time.time()
-
-            # Add tokens based on elapsed time
-            elapsed = now - self.last_update
-            self.tokens = min(self.burst, self.tokens + elapsed * self.rate)
+            now = time.monotonic()
+            elapsed = max(0.0, now - self.last_update)
+            self.tokens = min(float(self.burst), self.tokens + elapsed * self.rate)
             self.last_update = now
+            self.tokens -= 1.0
+            wait_time = max(0.0, -self.tokens / self.rate) if self.tokens < 0 else 0.0
 
-            if self.tokens >= 1:
-                # Token available, consume it
-                self.tokens -= 1
+            scheduled_at = now + wait_time
+            self.request_times.append(scheduled_at)
+            self.request_times = [
+                t for t in self.request_times if scheduled_at - t <= self._RATE_WINDOW_SECONDS
+            ]
 
-                # Track request time for rate calculation
-                self.request_times.append(now)
-
-                # Keep only recent requests for rate calculation
-                self.request_times = [
-                    t for t in self.request_times if now - t <= self._RATE_WINDOW_SECONDS
-                ]
-
-                return 0.0
-
-            # No tokens available, calculate wait time
-            return (1 - self.tokens) / self.rate
+        if wait_time > 0:
+            await asyncio.sleep(wait_time)
+        return wait_time
 
     async def wait_if_needed(self) -> float:
         """Wait for a token if rate limiting is required.
@@ -69,17 +64,14 @@ class TokenBucketRateLimiter:
         Returns:
             Time waited in seconds
         """
-        wait_time = await self.acquire()
-        if wait_time > 0:
-            await asyncio.sleep(wait_time)
-        return wait_time
+        return await self.acquire()
 
     @property
     def current_tokens(self) -> float:
         """Get current number of available tokens without updating state."""
-        now = time.time()
-        elapsed = now - self.last_update
-        return min(self.burst, self.tokens + elapsed * self.rate)
+        now = time.monotonic()
+        elapsed = max(0.0, now - self.last_update)
+        return max(0.0, min(self.burst, self.tokens + elapsed * self.rate))
 
     def current_rate(self) -> float:
         """Get current rate based on recent request times.
@@ -87,7 +79,7 @@ class TokenBucketRateLimiter:
         Returns:
             Current estimated rate in requests per second
         """
-        now = time.time()
+        now = time.monotonic()
 
         # Clean up old request times
         recent_requests = [t for t in self.request_times if now - t <= self._RATE_WINDOW_SECONDS]
@@ -108,7 +100,7 @@ class TokenBucketRateLimiter:
         Returns:
             Dictionary containing rate limiter stats
         """
-        now = time.time()
+        now = time.monotonic()
         recent_requests = [t for t in self.request_times if now - t <= self._RATE_WINDOW_SECONDS]
 
         return {
@@ -124,7 +116,7 @@ class TokenBucketRateLimiter:
     def reset(self) -> None:
         """Reset the rate limiter state."""
         self.tokens = self.burst
-        self.last_update = time.time()
+        self.last_update = time.monotonic()
         self.request_times.clear()
 
 

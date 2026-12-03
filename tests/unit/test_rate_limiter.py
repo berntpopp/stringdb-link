@@ -233,7 +233,7 @@ class TestTokenBucketRateLimiter:
     def test_old_request_cleanup(self, rate_limiter):
         """Test that old request times are cleaned up."""
         # Arrange - add some old request times manually
-        now = time.time()
+        now = time.monotonic()
         old_time = now - rate_limiter._RATE_WINDOW_SECONDS - 1  # Older than window
         rate_limiter.request_times.append(old_time)
         rate_limiter.request_times.append(now)
@@ -279,18 +279,26 @@ class TestTokenBucketRateLimiterEdgeCases:
         assert no_wait_count >= 100  # At least burst capacity should not wait
 
     async def test_very_low_rate_limit(self):
-        """Test rate limiter with very low rate limit."""
-        # Arrange
-        limiter = TokenBucketRateLimiter(rate=0.1, burst=1)  # 1 request per 10 seconds
+        """Test rate limiter with very low rate limit waits for token replenishment."""
+        now = 100.0
+        slept: list[float] = []
 
-        # Act - make 2 requests
-        wait_time1 = await limiter.wait_if_needed()
-        # Don't actually wait for the second request in test
-        wait_time2 = await limiter.acquire()  # Just get the wait time
+        async def fake_sleep(delay: float) -> None:
+            nonlocal now
+            slept.append(delay)
+            now += delay
 
-        # Assert
+        with (
+            patch("stringdb_link.utils.rate_limiter.time.monotonic", side_effect=lambda: now),
+            patch("stringdb_link.utils.rate_limiter.asyncio.sleep", side_effect=fake_sleep),
+        ):
+            limiter = TokenBucketRateLimiter(rate=0.1, burst=1)  # 1 request per 10 seconds
+            wait_time1 = await limiter.wait_if_needed()
+            wait_time2 = await limiter.acquire()
+
         assert wait_time1 == 0.0  # First request uses burst
-        assert wait_time2 >= 9.0  # Second request should wait ~10 seconds
+        assert wait_time2 >= 9.0  # Second request waits ~10 seconds
+        assert slept and slept[0] >= 9.0
 
     def test_fractional_rate_limits(self):
         """Test rate limiter with fractional rates."""
@@ -320,11 +328,11 @@ class TestTokenBucketRateLimiterEdgeCases:
         """Test handling of time precision issues."""
         # Arrange
         rate_limiter.tokens = 0.0
-        initial_time = time.time()
+        initial_time = time.monotonic()
         rate_limiter.last_update = initial_time
 
         # Act - simulate very small time increment
-        with patch("time.time", return_value=initial_time + 0.001):  # 1ms
+        with patch("time.monotonic", return_value=initial_time + 0.001):  # 1ms
             current = rate_limiter.current_tokens
 
         # Assert
@@ -438,6 +446,39 @@ class TestTokenBucketRateLimiterIntegration:
         # Assert
         # Should not need to wait because tokens have been refilled during idle
         assert wait_time == 0.0
+
+    async def test_ten_concurrent_callers_are_serialized_and_throttled(self):
+        """10 concurrent callers must serialize behind the bucket rather than stampeding."""
+        limiter = TokenBucketRateLimiter(rate=25.0, burst=1)  # 40ms/token; 9 waits >= ~0.36s
+
+        start = time.monotonic()
+        wait_times = await asyncio.gather(*(limiter.acquire() for _ in range(10)))
+        elapsed = time.monotonic() - start
+
+        # Exactly 1 caller gets the initial burst token immediately; 9 must wait.
+        assert sum(1 for w in wait_times if w == 0.0) == 1
+        assert sum(1 for w in wait_times if w > 0.0) == 9
+        # 9 tokens at 25/s takes 0.36s; broken acquire() returned early in ~0.04s.
+        assert elapsed >= 0.30, f"expected >=0.30s for 10 callers at 25 RPS, got {elapsed:.3f}s"
+        assert limiter.tokens < 1.0
+
+    async def test_concurrent_acquire_reserves_fifo_slots_with_single_wakeup_per_waiter(self):
+        """N concurrent callers reserve FIFO slots with exactly 1 sleep per waiter (O(1))."""
+        slept: list[float] = []
+
+        async def record_sleep(delay: float) -> None:
+            slept.append(delay)
+
+        with (
+            patch("stringdb_link.utils.rate_limiter.time.monotonic", return_value=100.0),
+            patch("stringdb_link.utils.rate_limiter.asyncio.sleep", side_effect=record_sleep),
+        ):
+            limiter = TokenBucketRateLimiter(rate=10.0, burst=1)
+            wait_times = await asyncio.gather(*(limiter.acquire() for _ in range(10)))
+
+        assert wait_times == pytest.approx([i * 0.1 for i in range(10)])
+        assert slept == pytest.approx([i * 0.1 for i in range(1, 10)])
+        assert len(slept) == 9
 
     def test_rate_limiter_parameter_validation(self):
         """Test that rate limiter validates parameters appropriately."""

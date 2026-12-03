@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.7.2] - 2026-12-03
+
+### Fixed
+
+- Reused lifespan-managed `StringDBClient` and `StringDBService` singletons via `app.state` with clean shutdown (`client.close()`), preserving instance caches across requests.
+- Switched `TokenBucketRateLimiter` to `time.monotonic()` with O(1) FIFO slot reservation that sleeps outside the lock.
+
+### Changed
+
+- Updated `python:3.14-slim` base image digest and pinned container `app` UID/GID to `999:999` in `docker/Dockerfile`; removed `user: root` from `docker/docker-compose.dev.yml`, set `ALLOWED_ORIGINS` in `docker/docker-compose.npm.yml`, and tightened `.dockerignore`.
+- Removed unused runtime dependencies (`orjson`, `asgi-correlation-id`, `prometheus-client`).
+- Updated vendored conformance checks for RFC 3339 UTC-Z timestamps, split CI static checks (`lint-all`) from coverage runs, pinned `uv` cache/version in the conformance workflow, and added workflow timeouts in `security.yml`.
+
 ## [4.7.1] - 2026-11-26
 
 ### Fixed
