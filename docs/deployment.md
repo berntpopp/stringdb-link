@@ -88,8 +88,8 @@ though `ports: !reset []` publishes nothing, because the controller's
 naming the image's container port. `container-release.json`'s `deployed_compose_files`
 lists exactly `docker-compose.yml` + `docker-compose.npm.yml` — the set Strato deploys
 — so that gate checks the file set actually deployed; `container-release.yml` and
-`container-ci.yml` both pin their shared workflow at `genefoundry-router` `v0.8.5`
-(`31ea81cee5475fc3655c047c63a89739948f99a9`) and must move together, since both
+`container-ci.yml` both pin their shared workflow to the same `genefoundry-router`
+commit and must move together, since both
 validate `container-release.json` against the same schema. `tests/unit/test_deploy_overlay_user.py`
 guards all of the above. Self-check the merged render before shipping an overlay change:
 
