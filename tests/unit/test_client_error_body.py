@@ -39,8 +39,6 @@ async def test_client_4xx_does_not_read_retain_or_log_upstream_body(
     exc = exc_info.value
     # The message is keyed on the HTTP status only; the upstream body is neither
     # echoed into it nor retained on the exception (response_data stays None).
-    # (The client's outer handler re-wraps the typed 4xx error, but the wrapped
-    # message is still the status-keyed, body-free "StringDB API error: 400".)
     assert "StringDB API error: 400" in str(exc)
     assert exc.response_data is None
     assert "delete_everything" not in str(exc)

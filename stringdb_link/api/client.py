@@ -31,6 +31,7 @@ from stringdb_link.config import settings
 from stringdb_link.exceptions import (
     NetworkError,
     StringDBAPIError,
+    StringDBLinkError,
     StringDBTimeoutError,
 )
 from stringdb_link.logging_config import get_logger, log_stringdb_request
@@ -110,7 +111,7 @@ class StringDBClient:
             initial_rate=rate_per_second,
             burst=2,  # Allow small bursts
             min_rate=0.1,
-            max_rate=rate_per_second * 2,
+            max_rate=rate_per_second,  # the configured rate is a ceiling, not a midpoint
         )
 
         # HTTP client configuration
@@ -141,7 +142,7 @@ class StringDBClient:
                     keepalive_expiry=settings.keepalive_timeout,
                 ),
                 headers={
-                    "User-Agent": "StringDB-Link/0.1.0",
+                    "User-Agent": settings.stringdb_api.user_agent,
                     "Accept": "application/json",
                     "Content-Type": "application/x-www-form-urlencoded",
                 },
@@ -315,11 +316,7 @@ class StringDBClient:
         except httpx.TimeoutException as e:
             self.failed_requests += 1
             msg = f"Request to {endpoint} timed out after {self.timeout}s"
-            raise StringDBTimeoutError(
-                msg,
-                timeout=self.timeout,
-                endpoint=endpoint,
-            ) from e
+            raise StringDBTimeoutError(msg, timeout=self.timeout, endpoint=endpoint) from e
 
         except httpx.RequestError as e:
             self.failed_requests += 1
@@ -330,6 +327,11 @@ class StringDBClient:
                 endpoint=endpoint,
             ) from e
 
+        except StringDBLinkError:
+            # Already classified and counted above (or by a nested retry): wrapping it
+            # again would drop its status, Retry-After and type.
+            raise
+
         except Exception as e:
             self.failed_requests += 1
             self.logger.exception(
@@ -338,10 +340,7 @@ class StringDBClient:
                 error=str(e),
             )
             msg = f"Unexpected error accessing {endpoint}: {e}"
-            raise StringDBAPIError(
-                msg,
-                endpoint=endpoint,
-            ) from e
+            raise StringDBAPIError(msg, endpoint=endpoint) from e
 
     # Cached methods for frequently accessed data
     async def get_string_ids(
