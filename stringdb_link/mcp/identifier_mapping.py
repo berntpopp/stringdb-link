@@ -47,6 +47,14 @@ def _shared_client() -> StringDBClient:
     return _client
 
 
+async def close_shared_client() -> None:
+    """Close the mapping client at shutdown; a later lookup builds a new one."""
+    global _client
+    client, _client = _client, None
+    if client is not None:
+        await client.close()
+
+
 @cache_manager.cached(
     maxsize=1000, ttl=settings.cache_identifier_ttl, cache_name="identifier_mapping"
 )

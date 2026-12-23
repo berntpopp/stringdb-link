@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.7.3] - 2026-12-23
+
+### Fixed
+
+- A STRING error keeps its own class: a 400, a 429 with its `Retry-After`, or a timeout on a retry was wrapped again as a generic "Unexpected error" without a status, so a rejected input or a rate limit could be reported as an outage, and each such failure was counted twice.
+- `Retry-After` sent as an HTTP date no longer breaks rate-limit handling.
+- The adaptive rate limiter no longer climbs to twice the configured STRING request rate after sustained success.
+- `STRINGDB_API__USER_AGENT` is now sent; the header was hard-coded.
+- The identifier-mapping HTTP client is closed at shutdown, and clearing the service caches clears the cached values, not only the statistics.
+
+### Changed
+
+- Refreshed the dependency lock and the pinned CodeQL action. The transport-mode check in the CLI now runs on the raw argument, which mypy 2.5 requires.
+
 ## [4.7.2] - 2026-12-03
 
 ### Fixed

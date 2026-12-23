@@ -30,6 +30,7 @@ from .api.routes import (
 from .config import settings
 from .logging_config import configure_logging, get_logger, log_server_startup
 from .mcp.error_passthrough import wrap_structured_error_tools
+from .mcp.identifier_mapping import close_shared_client
 from .services.stringdb_service import StringDBService
 
 if TYPE_CHECKING:
@@ -52,6 +53,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     finally:
         logger.info("Application shutting down")
         await client.close()
+        await close_shared_client()
         if hasattr(app.state, "stringdb_client"):
             delattr(app.state, "stringdb_client")
         if hasattr(app.state, "stringdb_service"):

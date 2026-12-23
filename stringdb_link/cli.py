@@ -149,20 +149,18 @@ def server(
     if port:
         settings.port = port
     if transport:
-        # Validated below; pydantic does not validate on assignment.
+        # pydantic does not validate on assignment.
+        if transport not in ("http", "stdio", "unified"):
+            console.print(
+                f"[red]Error:[/red] Invalid transport mode '{transport}'. "
+                "Must be: http, stdio, or unified"
+            )
+            raise typer.Exit(1)
         settings.transport = cast(Literal["http", "stdio", "unified"], transport)
     if log_level:
         settings.log_level = log_level.upper()
     if reload:
         settings.reload = reload
-
-    # Validate transport mode
-    if settings.transport not in ("http", "stdio", "unified"):
-        console.print(
-            f"[red]Error:[/red] Invalid transport mode '{settings.transport}'. "
-            "Must be: http, stdio, or unified"
-        )
-        raise typer.Exit(1)
 
     # Configure logging
     logger = configure_logging()

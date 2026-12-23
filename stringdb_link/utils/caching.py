@@ -115,6 +115,7 @@ class CacheManager:
         self.logger = logger or get_logger(__name__)
         self.enabled = enabled and settings.cache_enabled
         self.stats: dict[str, CacheStats] = {}
+        self._cache_clears: list[Callable[[], None]] = []
         self._lock = asyncio.Lock()
 
     async def get_stats(self, cache_name: str | None = None) -> dict[str, Any]:
@@ -169,6 +170,7 @@ class CacheManager:
                 return await func(*args, **kwargs), datetime.now(UTC)
 
             cached_func = alru_cache(maxsize=maxsize, ttl=ttl)(stamped)
+            self._cache_clears.append(cached_func.cache_clear)
 
             @wraps(func)
             async def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -242,6 +244,8 @@ class CacheManager:
     async def clear_all_caches(self) -> None:
         """Clear all managed caches and reset statistics."""
         async with self._lock:
+            for clear in self._cache_clears:
+                clear()
             self.stats.clear()
             self.logger.info("All caches cleared")
 
