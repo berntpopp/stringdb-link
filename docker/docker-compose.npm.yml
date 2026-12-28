@@ -1,50 +1,52 @@
-# NPM (Nginx Proxy Manager) production deployment
-# Usage: docker-compose -f docker-compose.yml -f docker-compose.npm.yml up -d
+# The ONE file the fleet controller deploys (Deploy Contract v1, C1): standalone, never
+# layered on docker-compose.yml / docker-compose.prod.yml.
+# Usage: docker compose -f docker/docker-compose.npm.yml --env-file .env.docker up -d
 
-# Pin the compose project name so layering base+npm does not default to the
-# parent dir ("docker") and collide with other services' default project.
-name: stringdb-link-npm
+# Literal project name (Deploy Contract v1, C2): without it Compose names the project
+# after this file's directory, `docker`, which every fleet repo shares.
+name: stringdb-link
 
 services:
   stringdb-link:
-    # Deploy pulls the released, attested image; it never builds from source.
-    # `!reset` is required: the base compose file defines `build:`, and without this
-    # the merged model would still be buildable.
-    # Pin a digest, not a tag: there is no `latest`, and only a digest is immutable.
-    build: !reset null
-    image: ${STRINGDB_LINK_IMAGE:?Set STRINGDB_LINK_IMAGE to ghcr.io/berntpopp/stringdb-link@sha256:<digest>}
+    # C3: one fleet-wide image variable; STRINGDB_LINK_IMAGE stays a fallback for one release.
+    # No `:?` in the fallback (Compose evaluates a nested `:?` even with GF_IMAGE set);
+    # with neither set the image is empty and every Compose command fails.
+    image: ${GF_IMAGE:-${STRINGDB_LINK_IMAGE}}
     pull_policy: missing
+    container_name: stringdb_link_server
+
+    # Optional env files so deployments providing ../.env or ../.env.docker work standalone.
+    env_file:
+      - path: ../.env
+        required: false
+      - path: ../.env.docker
+        required: false
 
     # Production environment optimized for NPM
     environment:
+      HOST: 0.0.0.0
+      PORT: 8000
       LOGGING__LEVEL: INFO
       LOGGING__FORMAT: json
       RELOAD: "false"
 
-      # NPM-specific environment variables (loaded from .env.npm)
-      PUBLIC_DOMAIN: "${PUBLIC_DOMAIN}"
-      PUBLIC_URL: "${PUBLIC_URL}"
-      CORS__ALLOW_ORIGINS: "${CORS__ALLOW_ORIGINS}"
+      # NPM-specific environment variables (loaded from .env.npm / .env.docker)
+      PUBLIC_DOMAIN: "${PUBLIC_DOMAIN:-}"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+      CORS__ALLOW_ORIGINS: "${CORS__ALLOW_ORIGINS:-}"
       ALLOWED_HOSTS: '["localhost","127.0.0.1","::1","stringdb-link.genefoundry.org"]'
       ALLOWED_ORIGINS: '["https://stringdb-link.genefoundry.org"]'
-    
-    # Remove the base host-port mapping - NPM handles external access. `!reset`
-    # is required: a plain `ports: []` MERGES with (does not replace) the base
-    # list, leaving ${PORT:-8000}:8000 published (collides with other host binds).
-    ports: !reset []
-    # GeneFoundry deploy contract: the fleet controller's validate-deployed-overlay
-    # gate requires an `expose` entry naming the same container port the image
-    # already EXPOSEs, so the rendered Compose model documents the port even
-    # though nothing is published to the host.
+
+    # NO published host ports - NPM handles external access via the container name.
+    # GeneFoundry deploy contract: expose names the same container port the image EXPOSEs.
     expose:
       - "8000"
 
-
-    # Connect to NPM's shared network
+    # Only the external proxy network (Deploy Contract v1, C6): a single-service
+    # project network would take an address pool for nothing.
     networks:
       - npm_shared
-      - default
-    
+
     # Run REST plus hosted MCP through the project CLI.
     command: ["stringdb-link", "server", "--transport", "unified", "--host", "0.0.0.0", "--port", "8000"]
 
@@ -56,6 +58,7 @@ services:
     # non-root, and its runtime observer proves the effective uid from /proc.
     # This is THIS image's own uid:gid (docker/Dockerfile) -- sibling -link images differ.
     user: "999:999"
+    restart: unless-stopped
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,mode=1777
@@ -71,12 +74,12 @@ services:
       resources:
         limits:
           memory: 1G
-          cpus: '1.0'
+          cpus: "1.0"
           pids: 256
         reservations:
           memory: 512M
-          cpus: '0.5'
-    
+          cpus: "0.5"
+
     # Production health check
     healthcheck:
       test: ["CMD", "curl", "-f", "-H", "Host: localhost", "http://localhost:8000/api/health"]
@@ -84,7 +87,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
-    
+
     # Production logging
     logging:
       driver: "json-file"
