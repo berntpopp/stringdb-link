@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.7.4] - 2026-12-28
+
+### Changed
+
+- Migrated `docker/docker-compose.npm.yml` and `container-release.json` to GeneFoundry Deploy
+  Contract Standard v1: standalone single deployed Compose file (no `!reset`/`!override`),
+  literal project name (`stringdb-link`), unified `${GF_IMAGE:-${STRINGDB_LINK_IMAGE}}`
+  image reference, and external proxy network only (dropped single-service `default` network).
+
 ## [4.7.3] - 2026-12-23
 
 ### Fixed

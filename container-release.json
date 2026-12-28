@@ -9,7 +9,6 @@
       "docker/docker-compose.prod.yml"
     ],
     "deployed_compose_files": [
-      "docker/docker-compose.yml",
       "docker/docker-compose.npm.yml"
     ],
     "name": "stringdb-link",
